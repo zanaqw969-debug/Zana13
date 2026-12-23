@@ -13,8 +13,9 @@ import {
 import { generateLocalReply } from '../utils/chatbotEngine';
 import { KurdistanFlag } from './BrandIcons';
 
-export const CHAT_API_ENDPOINT = '/api/chat';
-export const WIKI_API_ENDPOINT = '/api/wiki';
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+export const CHAT_API_ENDPOINT = `${API_BASE_URL}/api/chat`;
+export const WIKI_API_ENDPOINT = `${API_BASE_URL}/api/wiki`;
 
 interface SourceLink {
   url: string;

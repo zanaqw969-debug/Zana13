@@ -34,6 +34,8 @@ jobs:
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Build Vite site for GitHub Pages
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: |
           BASE_PATH="${{ steps.pages.outputs.base_path }}"
           if [ -z "$BASE_PATH" ]; then

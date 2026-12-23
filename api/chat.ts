@@ -3,12 +3,33 @@ import { GoogleGenAI } from '@google/genai';
 interface VercelReq {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
 }
 
 interface VercelRes {
   status: (code: number) => VercelRes;
   json: (data: unknown) => void;
+  end?: () => void;
   setHeader: (name: string, value: string) => void;
+}
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://zanaqw969-debug.github.io',
+  'http://localhost:3000',
+  'http://localhost:5173',
+];
+
+function applyCors(req: VercelReq, res: VercelRes): void {
+  const originHeader = req.headers?.origin;
+  const origin = Array.isArray(originHeader) ? originHeader[0] : originHeader;
+  const extraOrigin = process.env.ALLOWED_ORIGIN?.trim();
+  const allowed = extraOrigin ? [...DEFAULT_ALLOWED_ORIGINS, extraOrigin] : DEFAULT_ALLOWED_ORIGINS;
+  if (origin && allowed.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 }
 
 interface IncomingMessage {
@@ -67,8 +88,15 @@ function redactSecrets(text: string): string {
 }
 
 export default async function handler(req: VercelReq, res: VercelRes): Promise<void> {
+  applyCors(req, res);
+  if (req.method === 'OPTIONS') {
+    res.status(204);
+    if (res.end) res.end();
+    else res.json({});
+    return;
+  }
   if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
+    res.setHeader('Allow', 'POST, OPTIONS');
     res.status(405).json({ error: 'Method not allowed' });
     return;
   }
