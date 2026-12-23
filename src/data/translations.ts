@@ -5,12 +5,14 @@ export const INSTAGRAM_URL = 'https://instagram.com/eng.zana_';
 export const GOOGLE_CHAT_CONSOLE_URL =
   'https://console.cloud.google.com/apis/api/chat.googleapis.com/hangouts-chat?project=gen-lang-client-0202937086';
 
+const BASE_URL = (import.meta.env?.BASE_URL || '/').replace(/\/?$/, '/');
+
 export const IMAGE_PATHS = {
-  portrait: '/src/assets/images/zana_portrait_1797966316587.jpg',
-  blockwork: '/src/assets/images/video_blockwork_1797966317920.jpg',
-  retainingWall: '/src/assets/images/video_retaining_wall_1797966317339.jpg',
-  reboundHammer: '/src/assets/images/video_rebound_hammer_1797966317935.jpg',
-  aiCourse: '/src/assets/images/video_ai_course_1797966317750.jpg',
+  portrait: `${BASE_URL}src/assets/images/zana_portrait_1797966316587.jpg`,
+  blockwork: `${BASE_URL}src/assets/images/video_blockwork_1797966317920.jpg`,
+  retainingWall: `${BASE_URL}src/assets/images/video_retaining_wall_1797966317339.jpg`,
+  reboundHammer: `${BASE_URL}src/assets/images/video_rebound_hammer_1797966317935.jpg`,
+  aiCourse: `${BASE_URL}src/assets/images/video_ai_course_1797966317750.jpg`,
 } as const;
 
 export interface BentoItem {

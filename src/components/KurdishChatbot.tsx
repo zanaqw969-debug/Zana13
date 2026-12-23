@@ -237,7 +237,13 @@ export function KurdishChatbot({ uiLang, t, extra, onToast }: KurdishChatbotProp
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok || typeof data.reply !== 'string') {
-        if (data.code === 'BILLING_REQUIRED' || data.code === 'NO_ACTIVE_PROVIDER') {
+        const isStaticHostNoApi =
+          (response.status === 404 || response.status === 405) && !data.code;
+        if (
+          data.code === 'BILLING_REQUIRED' ||
+          data.code === 'NO_ACTIVE_PROVIDER' ||
+          isStaticHostNoApi
+        ) {
           const local = generateLocalReply(trimmed, langMode);
           if (local.topic !== 'fallback') {
             setMessages((prev) => [
