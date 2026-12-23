@@ -126,6 +126,8 @@ export function AdminLoginModal({
       if (!res.ok || !data.token) {
         if (res.status === 429) {
           triggerError(extra.rateLimited);
+        } else if (res.status === 404 || res.status === 405) {
+          triggerError(data.error || 'Admin backend is not available on static hosting.');
         } else {
           triggerError(extra.wrongPassword);
         }
@@ -183,6 +185,9 @@ export function AdminLoginModal({
               onChange={(e) => setPassword(e.target.value)}
               placeholder={extra.passwordPlaceholder}
               autoFocus
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               className="w-full px-4 py-3 pe-11 rounded-xl text-sm bg-black/[0.035] dark:bg-white/[0.06] border border-black/12 dark:border-white/15 text-[#12121A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#9D4EDD]"
             />
             <button
@@ -201,6 +206,9 @@ export function AdminLoginModal({
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder={extra.confirmPlaceholder}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               className="w-full px-4 py-3 rounded-xl text-sm bg-black/[0.035] dark:bg-white/[0.06] border border-black/12 dark:border-white/15 text-[#12121A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#9D4EDD]"
             />
           )}
