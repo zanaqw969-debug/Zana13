@@ -8,7 +8,7 @@ export const GOOGLE_CHAT_CONSOLE_URL =
 const BASE_URL = (import.meta.env?.BASE_URL || '/').replace(/\/?$/, '/');
 
 export const IMAGE_PATHS = {
-  portrait: `${BASE_URL}src/assets/images/zana_portrait_1797966316587.jpg`,
+  portrait: `${BASE_URL}assets/aistudio/IMG_9169_c97ae89c.jpeg`,
   blockwork: `${BASE_URL}src/assets/images/video_blockwork_1797966317920.jpg`,
   retainingWall: `${BASE_URL}src/assets/images/video_retaining_wall_1797966317339.jpg`,
   reboundHammer: `${BASE_URL}src/assets/images/video_rebound_hammer_1797966317935.jpg`,

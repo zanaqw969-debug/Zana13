@@ -118,7 +118,7 @@ export function HeroSection({
                     src={portraitSrc}
                     alt={t.hero.portraitAlt}
                     fallbackTitle="Eng. Zana"
-                    className="w-full h-full object-cover object-top"
+                    className="w-full h-full object-cover object-[50%_35%]"
                   />
                   <div
                     aria-hidden="true"
