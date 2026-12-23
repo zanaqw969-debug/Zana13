@@ -30,7 +30,8 @@ const getGeminiClient = () => {
 let geminiBillingUnavailableForKey: string | null = null;
 
 const TOKEN_HARBOR_CHAT_URL = 'https://tokenharbor.ai/v1/chat/completions';
-const TOKEN_HARBOR_DEFAULT_MODEL = 'deepseek-v4.1-flash:free';
+const TOKEN_HARBOR_DEFAULT_MODEL = 'deepseek-v4-flash:free';
+let cachedTokenHarborModel: string | null = null;
 
 const CHATBOT_SYSTEM_INSTRUCTION = `You are a helpful AI assistant for this website. Reply concisely and politely in the exact same language the user writes in (Kurdish Badini/Sorani, Arabic, or English).`;
 
@@ -137,7 +138,13 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     const rawThKey = process.env.TOKEN_HARBOR_API_KEY?.trim() || '';
     const tokenHarborKey = rawThKey.replace(/^["']|["']$/g, '').replace(/^Bearer\s+/i, '').trim();
     if (tokenHarborKey) {
-      const model = process.env.TOKEN_HARBOR_MODEL?.trim() || TOKEN_HARBOR_DEFAULT_MODEL;
+      const redactSecrets = (s: string) =>
+        s
+          .replace(/thk_[A-Za-z0-9_-]+/g, '[REDACTED]')
+          .replace(/sk-[A-Za-z0-9_-]+/g, '[REDACTED]')
+          .replace(/AIza[A-Za-z0-9_-]+/g, '[REDACTED]');
+
+      const configuredModel = process.env.TOKEN_HARBOR_MODEL?.trim() || TOKEN_HARBOR_DEFAULT_MODEL;
       const messages = [
         {
           role: 'system',
@@ -147,49 +154,134 @@ app.post('/api/chat', async (req: Request, res: Response) => {
         { role: 'user', content: trimmed },
       ];
 
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 25000);
-      let thRes: globalThis.Response;
-      try {
-        thRes = await fetch(TOKEN_HARBOR_CHAT_URL, {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            Authorization: `Bearer ${tokenHarborKey}`,
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            'User-Agent': 'EngZanaPortfolio/1.0',
-          },
-          body: JSON.stringify({
-            model,
-            messages,
-          }),
-        });
-      } finally {
-        clearTimeout(timeout);
+      const callTokenHarbor = async (modelId: string) => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 25000);
+        try {
+          const response = await fetch(TOKEN_HARBOR_CHAT_URL, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${tokenHarborKey}`,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              'User-Agent': 'EngZanaPortfolio/1.0',
+            },
+            body: JSON.stringify({
+              model: modelId,
+              messages,
+            }),
+          });
+          const rawText = await response.text().catch(() => '');
+          let data: {
+            choices?: Array<{ message?: { content?: string } }>;
+            error?: { message?: string; code?: string; type?: string };
+          } = {};
+          try {
+            data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+          } catch {
+            data = {};
+          }
+          return { response, data, rawText };
+        } finally {
+          clearTimeout(timeout);
+        }
+      };
+
+      const discoverFallbackModels = async (exclude: Set<string>): Promise<string[]> => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 6000);
+        try {
+          const modelsRes = await fetch('https://tokenharbor.ai/v1/models', {
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${tokenHarborKey}`,
+              Accept: 'application/json',
+              'User-Agent': 'EngZanaPortfolio/1.0',
+            },
+          });
+          if (!modelsRes.ok) return [];
+          const json = (await modelsRes.json().catch(() => ({}))) as {
+            data?: Array<{ id?: string }>;
+          };
+          const ids = (Array.isArray(json.data) ? json.data : [])
+            .map((item) => (typeof item?.id === 'string' ? item.id.trim() : ''))
+            .filter(
+              (id) =>
+                id.length > 0 &&
+                !exclude.has(id) &&
+                !/embed|whisper|tts|audio|image|dall|flux|rerank|moderation/i.test(id)
+            );
+          const scoreModel = (id: string) => {
+            let score = 0;
+            if (id.includes(':free')) score += 100;
+            if (/deepseek/i.test(id)) score += 30;
+            if (/flash|mini|qwen|gemini|llama/i.test(id)) score += 20;
+            if (/gpt-4o-mini/i.test(id)) score += 25;
+            return -score;
+          };
+          return ids.sort((a, b) => scoreModel(a) - scoreModel(b)).slice(0, 4);
+        } catch {
+          return [];
+        } finally {
+          clearTimeout(timeout);
+        }
+      };
+
+      const triedModels = new Set<string>();
+      const startModel = cachedTokenHarborModel || configuredModel;
+      triedModels.add(startModel);
+
+      let result = await callTokenHarbor(startModel);
+      let usedModel = startModel;
+
+      // Retry with discovered available models if the configured model returns 404 or model-not-found 400
+      if (!result.response.ok && (result.response.status === 404 || result.response.status === 400)) {
+        const errCodeOrMsg = `${result.data.error?.code || ''} ${result.data.error?.message || ''}`.toLowerCase();
+        const isModelIssue =
+          result.response.status === 404 ||
+          errCodeOrMsg.includes('model') ||
+          errCodeOrMsg.includes('not found') ||
+          errCodeOrMsg.includes('unknown');
+        if (isModelIssue) {
+          const candidates = await discoverFallbackModels(triedModels);
+          for (const candidate of candidates) {
+            triedModels.add(candidate);
+            const retryResult = await callTokenHarbor(candidate);
+            if (retryResult.response.ok) {
+              result = retryResult;
+              usedModel = candidate;
+              cachedTokenHarborModel = candidate;
+              break;
+            }
+            if (retryResult.response.status === 401 || retryResult.response.status === 403) {
+              result = retryResult;
+              usedModel = candidate;
+              break;
+            }
+            result = retryResult;
+            usedModel = candidate;
+          }
+        }
       }
 
-      const rawText = await thRes.text().catch(() => '');
-      let thData: {
-        choices?: Array<{ message?: { content?: string } }>;
-        error?: { message?: string; code?: string; type?: string };
-      } = {};
-      try {
-        thData = rawText ? (JSON.parse(rawText) as typeof thData) : {};
-      } catch {
-        thData = {};
-      }
+      const { response: thRes, data: thData, rawText } = result;
 
       if (!thRes.ok) {
-        const redactSecrets = (s: string) =>
-          s.replace(/thk_[A-Za-z0-9_-]+/g, '[REDACTED]').replace(/sk-[A-Za-z0-9_-]+/g, '[REDACTED]');
         const errCode = typeof thData.error?.code === 'string' ? thData.error.code : undefined;
         const errType = typeof thData.error?.type === 'string' ? thData.error.type : undefined;
+        const fallbackBody = rawText ? redactSecrets(rawText).replace(/\s+/g, ' ').slice(0, 180) : '';
         const errMsg =
           typeof thData.error?.message === 'string'
             ? redactSecrets(thData.error.message).slice(0, 260)
-            : undefined;
-        console.error('[/api/chat] tokenharbor error:', thRes.status, errCode || errType || 'unknown', errMsg || '');
+            : fallbackBody || undefined;
+        console.error(
+          '[/api/chat] tokenharbor error:',
+          thRes.status,
+          `model=${usedModel}`,
+          errCode || errType || 'unknown',
+          errMsg || ''
+        );
         if (thRes.status === 429) {
           res.status(429).json({
             code: 'QUOTA_EXCEEDED',
@@ -209,10 +301,10 @@ app.post('/api/chat', async (req: Request, res: Response) => {
               providerCode: errCode,
               error:
                 safeLangMode === 'ku'
-                  ? 'کلیلەکەت بە دروستی پەیوەست بووە! تەنها لە داشبۆردی tokenharbor.ai بژاردەی «Free models» چالاک بکە بۆ ئەوەی مۆدێلی deepseek-v4.1-flash:free کار بکات.'
+                  ? 'کلیلەکەت بە دروستی پەیوەست بووە! تەنها لە داشبۆردی tokenharbor.ai بژاردەی «Free models» چالاک بکە بۆ ئەوەی مۆدێلی deepseek-v4-flash:free کار بکات.'
                   : safeLangMode === 'ar'
-                    ? 'مفتاحك متصل بنجاح! فعّل خيار «Free models» في لوحة تحكم tokenharbor.ai حتى يعمل نموذج deepseek-v4.1-flash:free.'
-                    : 'Your Token Harbor key is connected! Please turn on "Free models" in your tokenharbor.ai dashboard to enable deepseek-v4.1-flash:free.',
+                    ? 'مفتاحك متصل بنجاح! فعّل خيار «Free models» في لوحة تحكم tokenharbor.ai حتى يعمل نموذج deepseek-v4-flash:free.'
+                    : 'Your Token Harbor key is connected! Please turn on "Free models" in your tokenharbor.ai dashboard to enable deepseek-v4-flash:free.',
             });
             return;
           }
@@ -229,14 +321,17 @@ app.post('/api/chat', async (req: Request, res: Response) => {
           });
           return;
         }
+        const detailNote = errMsg ? ` [${thRes.status}: ${errMsg}]` : ` [${thRes.status}]`;
         res.status(thRes.status >= 400 && thRes.status < 600 ? thRes.status : 502).json({
           code: 'UPSTREAM_ERROR',
+          modelTried: usedModel,
+          upstreamStatus: thRes.status,
           error:
             safeLangMode === 'ku'
-              ? 'هەڵەیەک لە پەیوەندیکردن بە Token Harbor ڕوویدا. تکایە دووبارە هەوڵ بدەرەوە.'
+              ? `هەڵەیەک لە پەیوەندیکردن بە Token Harbor ڕوویدا. تکایە دووبارە هەوڵ بدەرەوە.${detailNote}`
               : safeLangMode === 'ar'
-                ? 'تعذر الاتصال بخدمة Token Harbor حالياً. يرجى المحاولة مرة أخرى.'
-                : 'Unable to get a reply from Token Harbor right now. Please try again.',
+                ? `تعذر الاتصال بخدمة Token Harbor حالياً. يرجى المحاولة مرة أخرى.${detailNote}`
+                : `Unable to get a reply from Token Harbor right now. Please try again.${detailNote}`,
         });
         return;
       }
@@ -259,6 +354,7 @@ app.post('/api/chat', async (req: Request, res: Response) => {
         sources: [],
         grounded: false,
         provider: 'tokenharbor',
+        model: usedModel,
       });
       return;
     }
